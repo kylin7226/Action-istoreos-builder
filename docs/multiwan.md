@@ -3,16 +3,17 @@
 适用固件：本仓库构建的 Cyber3588-AIB iStoreOS（已含 mwan3 / luci-app-mwan3 /
 ppp / ppp-mod-pppoe / ip-full，策略路由内核内建）。
 
-三个网口分工：
+三个网口分工（接口与网卡的对应关系已在设备上确认）：
 
-| 物理口 | 接口 | 用途 |
+| 接口 | 网卡 | 用途 |
 |---|---|---|
-| 口1 | eth0 → `wan`（pppoe-wan） | 电信 PPPoE |
-| 口2 | eth2 → `wan2`（pppoe-wan2） | 移动 PPPoE |
-| 口3 | eth1 → `lan` | LAN，192.168.199.1/24 |
+| `eth0` | Intel I226（驱动 `igc`） | `wan`（pppoe-wan），第一条 PPPoE |
+| `eth1` | RTL8125B（驱动 `r8169`） | `wan2`（pppoe-wan2），第二条 PPPoE |
+| `eth2` | RTL8125B（驱动 `r8169`） | `lan`，192.168.199.1/24 |
 
-> 板级默认映射是 eth1=LAN、eth0=WAN，第三口为 eth2（PCIe r8169）。
-> eth 编号与外壳丝印不一定一致，先按第 0 步确认。
+> 本文按 `wan` = 电信、`wan2` = 移动书写。
+> eth 编号与外壳丝印的对应关系未确认，先按第 0 步用插拔网线确认。
+> 在 LuCI 里新建的第二个 WAN 接口默认名为 `WAN2`；设备上已有 `WAN2` 时不要再新建 `wan2`，把下文所有 `wan2` 换成 `WAN2`。
 
 ---
 
@@ -26,7 +27,7 @@ ip -br link
 
 只插一根网线到某个口，看哪个 eth 出现 `LOWER_UP`（或 `cat /sys/class/net/eth*/carrier`
 输出 1）。依次确认电信、移动、LAN 三口对应的 eth 名。下文按
-电信=eth0、移动=eth2、LAN=eth1 书写，若实际不同请替换。
+电信=eth0、移动=eth1、LAN=eth2 书写，若实际不同请替换。
 
 ## 1. 网络接口（PPPoE 拨号）
 
@@ -41,9 +42,9 @@ uci set network.wan.mtu='1492'
 uci set network.wan.metric='10'
 uci set network.wan.ipv6='auto'
 
-# 移动（新建 wan2，设备 eth2）
+# 移动（新建 wan2，设备 eth1）
 uci set network.wan2=interface
-uci set network.wan2.device='eth2'
+uci set network.wan2.device='eth1'
 uci set network.wan2.proto='pppoe'
 uci set network.wan2.username='移动宽带账号'
 uci set network.wan2.password='移动宽带密码'
@@ -235,7 +236,7 @@ uci commit mwan3
 logread -e mwan3
 ```
 
-故障切换实测：拔掉电信网线，约 15 秒（interval 5s × down 3）后
+预期效果（未在真机验证）：拔掉电信网线，约 15 秒（interval 5s × down 3）后
 `mwan3 status` 中 wan 变 offline，流量全部走移动；插回后约 15 秒恢复。
 移动侧同理。
 
