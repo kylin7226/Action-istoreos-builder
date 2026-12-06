@@ -75,7 +75,14 @@ uci commit firewall
 整段复制执行：
 
 ```sh
-uci -q delete mwan3.globals
+# ---- 清空自带默认配置 ----
+# mwan3 安装后自带一份 /etc/config/mwan3（wan/wan6/wanb 及示例成员、策略、规则）。
+# 下面的配置是在已有 section 上覆盖，默认的 track_ip、use_member 列表会被保留，
+# 所以先删掉全部 section 再重建。
+for s in $(uci show mwan3 | sed -n 's/^mwan3\.\([^.=]*\)=.*/\1/p' | sort -u); do
+  uci -q delete "mwan3.$s"
+done
+
 uci set mwan3.globals=globals
 uci set mwan3.globals.mmx_mask='0x3F00'
 uci set mwan3.globals.local_source='lan'
@@ -197,16 +204,30 @@ mwan3 status
 mwan3 interfaces
 mwan3 policies
 
-# 策略路由表（mwan3 为每个 WAN 建独立路由表）
+# 策略路由（mwan3 为每个 WAN 建独立路由表，表号在运行时分配，不要假定是 1、2）
 ip rule show
-ip route show table 1
-ip route show table 2
+ip route show table all | grep pppoe
 
-# 分别从两条线路出去，应看到不同的公网 IP
-traceroute -i pppoe-wan 223.5.5.5
-traceroute -i pppoe-wan2 223.5.5.5
+# 两条线路各自的出口 IP（被运营商 NAT 时显示的是内网地址）
+ifstatus wan | grep -A2 ipv4-address
+ifstatus wan2 | grep -A2 ipv4-address
+```
 
-# 日志
+分担与出口验证要从 **LAN 设备** 做起，路由器自身发出的流量不经过 LAN 侧的分流规则。
+默认规则开了 sticky，同一台 LAN 设备在 600 秒内固定走同一条出口，所以：
+
+- 用两台 LAN 设备分别访问 IP 查询站点，应看到两个不同的出口 IP；
+- 只有一台设备时，先临时关闭 sticky 再重复访问：
+
+```sh
+uci set mwan3.default_rule.sticky='0'
+uci commit mwan3
+/etc/init.d/mwan3 restart
+```
+
+日志：
+
+```sh
 logread -e mwan3
 ```
 
