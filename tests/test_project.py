@@ -41,9 +41,10 @@ class BuildTests(unittest.TestCase):
     def test_mwan3_recipe_entries_have_pinned_workflow_hashes(self):
         workflow = (ROOT / '.github/workflows/build.yml').read_text()
         self.assertIn('OWRT_RELEASE:', workflow)
-        pinned = re.findall(r'^\s*(?:packages|luci)/(\S+\.apk)\s+([0-9a-f]{64})\s*$', workflow, re.M)
-        for name in ('mwan3', 'luci-app-mwan3', 'luci-i18n-mwan3-zh-cn'):
-            self.assertIn(name, build.recipe('packages-add.txt'))
+        pinned = re.findall(r'^\s*\S+/(\S+\.apk)\s+([0-9a-f]{64})\s*$', workflow, re.M)
+        for name in ('mwan3', 'luci-app-mwan3', 'luci-i18n-mwan3-zh-cn', 'iptables-mod-ipopt'):
+            if name != 'iptables-mod-ipopt':
+                self.assertIn(name, build.recipe('packages-add.txt'))
             matches = [h for f, h in pinned if f.startswith(name + '-')]
             self.assertEqual(len(matches), 1, f'{name} must have exactly one pinned apk')
 

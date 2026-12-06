@@ -149,10 +149,11 @@ jobs:
             exit 0
           fi
           cd "$IB_DIR"
-          OWRT_BASE="https://downloads.openwrt.org/releases/$OWRT_RELEASE/packages/aarch64_generic"
-          MIRROR_BASE="https://mirrors.tuna.tsinghua.edu.cn/openwrt/releases/$OWRT_RELEASE/packages/aarch64_generic"
+          OWRT_BASE="https://downloads.openwrt.org/releases/$OWRT_RELEASE"
+          MIRROR_BASE="https://mirrors.tuna.tsinghua.edu.cn/openwrt/releases/$OWRT_RELEASE"
           mkdir -p "$RUNNER_TEMP/owrt-packages"
-          # noarch packages from the official OpenWrt release; iStoreOS IB does not ship them.
+          # mwan3 (+LuCI) are noarch; iptables-mod-ipopt is aarch64_generic from the same
+          # rockchip/armv8 target. The iStoreOS IB ships none of them.
           # Whole-file SHA256 pinned after cross-checking official server and Tsinghua mirror.
           while read -r rel want; do
             out="$RUNNER_TEMP/owrt-packages/$(basename "$rel")"
@@ -162,9 +163,10 @@ jobs:
             printf '%s  %s\n' "$want" "$(basename "$rel")" >> "$RUNNER_TEMP/source-checksums.txt"
             cp "$out" packages/
           done <<'EOF'
-          packages/mwan3-2.12.0-r3.apk d837e13e0cb0bed135d16167d0caebd855fe421888ff07c3bc93a2d954468440
-          luci/luci-app-mwan3-26.320.60423~5331286.apk 376a81c1c144754825d609c3c66cb6b4897d9f022deab30b45637f5d4780bf4d
-          luci/luci-i18n-mwan3-zh-cn-26.320.60423~5331286.apk fbe5f9bc8969857edba5439892b382e1d4a4869da4d4dc7b3ade4e86e45e1bdf
+          packages/aarch64_generic/packages/mwan3-2.12.0-r3.apk 3cd1c4c5417154cb3b55a773dc271cdf789e6c37f19e53f84eba35574ccdd6d8
+          packages/aarch64_generic/luci/luci-app-mwan3-26.338.56145~79805f8.apk cadaefb2cdda9c68935c03d83c1b1207229d98a62bfff8d1e6ee34b3d2231f4e
+          packages/aarch64_generic/luci/luci-i18n-mwan3-zh-cn-26.338.56145~79805f8.apk 0446c1d818a3e94dc0a71eccd4b662840f28a954ad0eff2602e727a70182123f
+          targets/rockchip/armv8/packages/iptables-mod-ipopt-1.8.10-r3.apk 7cb4db970178d07f017c8fcf71159f18d7c196080c2460d58f07ccaef5fe2362
           EOF
       - name: Install verified SamWaf binary
         run: |
@@ -202,7 +204,8 @@ jobs:
           rc=${PIPESTATUS[0]}
           set -e
           if [ "$rc" -ne 0 ]; then
-            err=$(grep -aE 'ERROR|error:|unable to|conflict|no such package|Cannot' "$GITHUB_WORKSPACE/build-logs/build-image.log" | tail -n 20)
+            err=$(grep -aA 30 'unable to select packages' "$GITHUB_WORKSPACE/build-logs/build-image.log" | head -n 40)
+            [ -n "$err" ] || err=$(grep -aE 'ERROR|error:|unable to|conflict|no such package|Cannot' "$GITHUB_WORKSPACE/build-logs/build-image.log" | grep -av 'failed to read repositories' | tail -n 20)
             [ -n "$err" ] || err=$(tail -n 30 "$GITHUB_WORKSPACE/build-logs/build-image.log")
             echo "::error::make image failed (exit $rc): ${err//$'\n'/%0A}"
             exit "$rc"

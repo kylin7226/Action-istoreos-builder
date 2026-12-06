@@ -94,8 +94,9 @@ kmod-tcp-bbr
 #   iStoreOS IB 与 dllkids feed 都没有原版 mwan3（只有 nft 魔改变体），
 #   三个包取自官方 OpenWrt 25.12.6 release 的 noarch apk（与 iStoreOS 25.12
 #   同代、架构无关脚本），由 build.yml 按固定 SHA256 校验后注入 packages/。
-#   依赖 ip/ip6tables/ipset/iptables/iptables-mod-conntrack-extra/
-#   iptables-mod-ipopt/jshn/rpcd-mod-ucode 由 IB 仓库的 apk 求解器解析；
+#   IB 同样缺少的依赖 iptables-mod-ipopt 也从该 release 的 rockchip/armv8
+#   target 仓库一并注入；其余依赖 ip/ip6tables/ipset/iptables/
+#   iptables-mod-conntrack-extra/jshn/rpcd-mod-ucode 由 IB 仓库的 apk 求解器解析；
 #   PPPoE 组件(ppp/ppp-mod-pppoe)与 ip-full 镜像已含
 mwan3
 luci-app-mwan3
