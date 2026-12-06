@@ -10,7 +10,7 @@
 - LuCI 管理界面与中文语言包。
 - 可选 iStore、软件包管理、ttyd、UPnP、argon。
 - 可选 Docker、dockerd、Compose、dockerman。
-- ddns-go、frpc/frps、NFS 服务、GPU/VPU/RGA 内核驱动、传感器工具。
+- ddns-go、frpc/frps、NFS 服务、GPU/VPU/RGA 内核驱动、传感器工具、风扇温控服务。
 - 可选 SamWaf `v1.3.24` 静态 ARM64 二进制及自有 LuCI 管理页。
 - Open-Box 原生部署所需内核模块（tun/nft-queue/tproxy/socket/macvlan/ipvlan）、ip-full、BBR（开机启用）。
 - mwan3 + LuCI 负载均衡界面，支持双 PPPoE 多出口，配置见 [docs/multiwan.md](docs/multiwan.md)。
@@ -80,6 +80,27 @@ mount
 替换前停止服务并备份二进制及 `conf/data/ssl`。新版本通过进程和 HTTP 健康检查后才记录成功；失败尝试恢复原二进制、数据和原运行状态。原先停止的服务在验证后仍保持停止。回滚失败会保留备份路径并在日志中提示，不谎报成功。
 
 升级需要足够的可写空间容纳下载、旧二进制及数据备份。断电、磁盘故障或应用深层功能故障不能由一次 HTTP 检查排除，请始终保留独立备份。设备端升级文件写在 overlay；恢复出厂或不保留数据刷写可能回到固件内置版本。
+
+## 风扇
+
+内核不会按温度调整这台设备的风扇，固件用 `fan-control` 服务代劳：每 10 秒读取芯片各温区的最高温度，按下表设置转速；读不到温度或服务停止时，风扇回到全速。
+
+| 芯片温度 | 转速（`pwm1`，0–255） |
+|---|---|
+| 低于 45 °C | 80 |
+| 45 °C 到 60 °C | 128 |
+| 60 °C 到 70 °C | 180 |
+| 70 °C 及以上 | 255 |
+
+降档要等温度比档位下限再低 5 °C，避免在档位边界来回切换。
+
+```sh
+cat /sys/class/hwmon/hwmon*/pwm1   # 当前转速值
+sensors                            # 温度和转速
+/etc/init.d/fan-control stop       # 临时停用，风扇回到全速
+```
+
+这个服务还没有在真机上验证。转速表按“数值越大转速越高、255 为全速”编写，这一点也没有用转速读数确认过。刷入后请检查：温度升高时风扇声音应随之变大；如果不符，请停用服务并反馈。
 
 ## 软件包与信任边界
 

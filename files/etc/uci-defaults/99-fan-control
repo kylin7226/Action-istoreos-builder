@@ -1,0 +1,5 @@
+#!/bin/sh
+[ -x /etc/init.d/fan-control ] && [ -x /usr/libexec/fan-control ] || exit 0
+# A retained configuration may intentionally have disabled the service.
+[ -f /etc/uci-defaults/.upgrading ] && exit 0
+/etc/init.d/fan-control enable && /etc/init.d/fan-control start

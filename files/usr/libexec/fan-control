@@ -1,0 +1,117 @@
+#!/bin/sh
+# 按芯片温度分档调节风扇。设备树没有把风扇接入温区，内核不会自动调速。
+# pwm1 数值越大转速越高、255 为全速：这是按用户要求设定的，尚未用转速读数确认。
+
+INTERVAL=10
+# 成对书写：进入该档的温度下限（毫摄氏度）和转速（0-255）。最后一档必须是全速。
+LEVELS='45000 80 60000 128 70000 180 75000 255'
+# 降档迟滞：温度低于当前档下限这么多才降档，避免在档位边界来回切换。
+HYSTERESIS=5000
+
+ROOT="${FAN_CONTROL_ROOT:-}"
+PWM=''
+N=0
+
+log() {
+	[ -n "$ROOT" ] || logger -t fan-control "$@"
+}
+
+set_full() {
+	echo 255 > "$PWM" 2>/dev/null
+}
+
+find_pwm() {
+	for dir in "$ROOT"/sys/class/hwmon/hwmon*; do
+		if [ "$(cat "$dir/name" 2>/dev/null)" = pwmfan ]; then
+			PWM="$dir/pwm1"
+			return 0
+		fi
+	done
+	PWM=''
+	return 1
+}
+
+# 取芯片各温区的最高温度，存入 _max；没有可用读数时返回 1。
+max_temp() {
+	_max=0
+	for zone in "$ROOT"/sys/class/thermal/thermal_zone*; do
+		case "$(cat "$zone/type" 2>/dev/null)" in *-thermal) ;; *) continue ;; esac
+		_t=$(cat "$zone/temp" 2>/dev/null)
+		case "$_t" in ''|*[!0-9]*) continue ;; esac
+		[ "$_t" -gt "$_max" ] && _max=$_t
+	done
+	[ "$_max" -gt 0 ] || return 1
+}
+
+# 温度 _max 对应的档位，存入 _level；低于第一档下限时取最低一档。
+level_for() {
+	_level=1
+	_i=0
+	while [ "$_i" -lt "$N" ]; do
+		_i=$((_i + 1))
+		eval "_low=\$LOW_$_i"
+		[ "$_max" -ge "$_low" ] || break
+		_level=$_i
+	done
+}
+
+case "${1:-}" in
+	full)
+		find_pwm
+		set_full
+		exit 0
+		;;
+	run) ;;
+	*)
+		echo 'usage: fan-control run|full' >&2
+		exit 2
+		;;
+esac
+
+set -- $LEVELS
+while [ $# -ge 2 ]; do
+	N=$((N + 1))
+	eval "LOW_$N=\$1 SPEED_$N=\$2"
+	shift 2
+done
+eval "_speed=\$SPEED_$N"
+if [ "$_speed" != 255 ]; then
+	echo 'fan-control: the last level must be full speed' >&2
+	exit 1
+fi
+
+current=-1
+while :; do
+	[ -n "$PWM" ] || find_pwm
+	if [ -z "$PWM" ] || ! max_temp; then
+		log 'cannot read fan or temperature, running at full speed'
+		set_full
+		current=-1
+		[ "${FAN_CONTROL_ONCE:-}" = 1 ] && exit 1
+		sleep 60
+		continue
+	fi
+	level_for
+	_want=$_level
+	if [ "$current" -ge 0 ] && [ "$_want" -lt "$current" ]; then
+		eval "_low=\$LOW_$current"
+		[ "$_max" -lt $((_low - HYSTERESIS)) ] || _want=$current
+	fi
+	if [ "$_want" -ne "$current" ]; then
+		eval "_speed=\$SPEED_$_want"
+		if echo "$_speed" > "$PWM" 2>/dev/null; then
+			current=$_want
+		else
+			log 'cannot set fan speed, running at full speed'
+			set_full
+			PWM=''
+			current=-1
+		fi
+	fi
+	[ "${FAN_CONTROL_ONCE:-}" = 1 ] && exit 0
+	if [ -n "${FAN_CONTROL_SLEEP:-}" ]; then
+		"$FAN_CONTROL_SLEEP"
+	else
+		sleep "$INTERVAL"
+	fi
+done

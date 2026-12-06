@@ -101,6 +101,11 @@ class BuildTests(unittest.TestCase):
             temp = Path(td)
             target = temp / 'bin/targets/rockchip/armv8'; target.mkdir(parents=True)
             (temp / 'build_dir/target-test/root-rockchip').mkdir(parents=True)
+            for name in ('usr/libexec/fan-control', 'etc/init.d/fan-control', 'etc/uci-defaults/99-fan-control'):
+                script = temp / 'build_dir/target-test/root-rockchip' / name
+                script.parent.mkdir(parents=True, exist_ok=True)
+                script.write_text('#!/bin/sh\n')
+                script.chmod(0o755)
             stem = 'istoreos-rockchip-armv8-test'
             with gzip.open(target / (stem + '-squashfs-sysupgrade.img.gz'), 'wb') as stream: stream.write(b'firmware')
             (target / (stem + '.manifest')).write_text('base - 1\n')
@@ -157,8 +162,92 @@ class BuildTests(unittest.TestCase):
             self.assertEqual(next(source.glob('.config.before-rkmpp.*')).read_text(), 'original config\n')
 
     def test_syntax(self):
-        for path in [ROOT / 'files/etc/init.d/samwaf', ROOT / 'files/etc/uci-defaults/99-samwaf', ROOT / 'files/usr/libexec/samwafctl', ROOT / 'scripts/publish.sh']:
+        for path in [ROOT / 'files/etc/init.d/samwaf', ROOT / 'files/etc/uci-defaults/99-samwaf', ROOT / 'files/usr/libexec/samwafctl',
+                     ROOT / 'files/etc/init.d/fan-control', ROOT / 'files/etc/uci-defaults/99-fan-control',
+                     ROOT / 'files/usr/libexec/fan-control', ROOT / 'scripts/publish.sh']:
             subprocess.run(['bash' if path.name == 'publish.sh' else 'sh', '-n', str(path)], check=True)
+        for path in (ROOT / 'files/etc/init.d/fan-control', ROOT / 'files/etc/uci-defaults/99-fan-control',
+                     ROOT / 'files/usr/libexec/fan-control'):
+            self.assertTrue(path.stat().st_mode & 0o111, path)
+
+
+class FanControlTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        fan = self.root / 'sys/class/hwmon/hwmon11'
+        other = self.root / 'sys/class/hwmon/hwmon3'
+        fan.mkdir(parents=True)
+        other.mkdir(parents=True)
+        (other / 'name').write_text('r8169_4_4100:00\n')
+        (fan / 'name').write_text('pwmfan\n')
+        self.pwm = fan / 'pwm1'
+        self.pwm.write_text('255\n')
+        self.zones = []
+        for index, kind in enumerate(('bigcore0-thermal', 'package-thermal', 'drivetemp')):
+            zone = self.root / 'sys/class/thermal' / f'thermal_zone{index}'
+            zone.mkdir(parents=True)
+            (zone / 'type').write_text(kind + '\n')
+            (zone / 'temp').write_text('40000\n')
+            self.zones.append(zone / 'temp')
+        self.command = ['sh', str(ROOT / 'files/usr/libexec/fan-control')]
+
+    def set_temperatures(self, hottest, coolest=None):
+        self.zones[0].write_text(f'{coolest if coolest is not None else hottest - 1000}\n')
+        self.zones[1].write_text(f'{hottest}\n')
+        self.zones[2].write_text('120000\n')
+
+    def run_once(self):
+        return subprocess.run(self.command + ['run'], env={**os.environ, 'FAN_CONTROL_ROOT': str(self.root), 'FAN_CONTROL_ONCE': '1'},
+                              capture_output=True, text=True, timeout=10)
+
+    def test_speed_follows_the_hottest_soc_zone(self):
+        for temperature, speed in ((40000, '80'), (59999, '80'), (60000, '128'), (69999, '128'), (70000, '180'), (75000, '255'), (95000, '255')):
+            with self.subTest(temperature=temperature):
+                self.set_temperatures(temperature)
+                result = self.run_once()
+                self.assertEqual((result.returncode, self.pwm.read_text().strip()), (0, speed))
+
+    def test_unreadable_input_runs_the_fan_at_full_speed(self):
+        self.set_temperatures(40000)
+        self.pwm.write_text('80\n')
+        self.zones[0].write_text('N/A\n')
+        self.zones[1].write_text('50000\n')
+        self.assertEqual(self.run_once().returncode, 0, 'one unreadable zone is tolerated')
+        self.zones[1].write_text('N/A\n')
+        self.assertEqual(self.run_once().returncode, 1)
+        self.assertEqual(self.pwm.read_text().strip(), '255')
+        self.zones[0].write_text('45000\n')
+        (self.root / 'sys/class/hwmon/hwmon11/name').write_text('something-else\n')
+        self.assertEqual(self.run_once().returncode, 1)
+
+    def test_speed_only_drops_after_the_temperature_fell_further(self):
+        self.set_temperatures(76000)
+        helper = self.root / 'tick.sh'
+        state, log = self.root / 'state', self.root / 'log'
+        state.write_text('0\n')
+        zone_paths = ' '.join(f'"{path}"' for path in self.zones[:2])
+        helper.write_text(f'''#!/bin/sh
+n=$(cat "{state}")
+echo $((n + 1)) > "{state}"
+case "$n" in 0) t=71000 ;; 1) t=68000 ;; 2) t=64000 ;; *) t=54000 ;; esac
+for zone in {zone_paths}; do echo "$t" > "$zone"; done
+echo "$(cat "{self.pwm}")" >> "{log}"
+[ "$n" -lt 4 ] || kill "$PPID"
+''')
+        helper.chmod(0o755)
+        result = subprocess.run(self.command + ['run'], env={**os.environ, 'FAN_CONTROL_ROOT': str(self.root), 'FAN_CONTROL_SLEEP': str(helper)},
+                                capture_output=True, text=True, timeout=10)
+        self.assertLess(result.returncode, 0)
+        # After each tick the helper lowers the temperature and records the speed it then has.
+        self.assertEqual(log.read_text().split(), ['255', '255', '128', '128', '80'])
+
+    def test_full_mode_and_bad_invocation(self):
+        self.pwm.write_text('80\n')
+        self.assertEqual(subprocess.run(self.command + ['full'], env={**os.environ, 'FAN_CONTROL_ROOT': str(self.root)}, capture_output=True).returncode, 0)
+        self.assertEqual(self.pwm.read_text().strip(), '255')
+        self.assertEqual(subprocess.run(self.command, capture_output=True).returncode, 2)
 
 
 class ReleaseTests(unittest.TestCase):
