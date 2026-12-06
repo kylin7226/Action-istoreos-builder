@@ -176,18 +176,28 @@ from pathlib import Path
 args = sys.argv[1:]
 root = Path(os.environ['GITHUB_WORKSPACE'])
 with (root / 'calls').open('a') as stream: stream.write(json.dumps(args) + '\\n')
-if args[:2] == ['release', 'view']: sys.exit(1)
+if args[:2] == ['release', 'view']:
+    if '--json' not in args: sys.exit(1)
+    state = root / 'firmware-assets'
+    for name in (state.read_text().splitlines() if state.exists() else []): print(name)
+if args[:2] == ['release', 'delete-asset']:
+    state = root / 'firmware-assets'
+    state.write_text(''.join(name + '\\n' for name in state.read_text().splitlines() if name != args[3]))
 if args[:2] == ['release', 'download']:
     if os.environ.get('FAIL_RELEASE_DOWNLOAD'): sys.exit(1)
     dest = Path(args[args.index('--dir') + 1])
     for source in (root / 'out').iterdir():
         if source.name != 'ib-source-sha256.txt': shutil.copyfile(source, dest / source.name)
+if args[:2] == ['release', 'upload']:
+    with (root / 'firmware-assets').open('a') as stream:
+        for name in args[args.index('--clobber') + 1:]: stream.write(name + '\\n')
 '''
             (mock / 'gh').write_text(stub); (mock / 'gh').chmod(0o755)
             env = {**os.environ, 'PATH': str(mock) + ':' + os.environ['PATH'], 'GITHUB_WORKSPACE': td,
                    'RUNNER_TEMP': td, 'GITHUB_REPOSITORY': 'test/test', 'GITHUB_SHA': 'b' * 40,
                    'IB_SHA': 'a' * 64, 'GITHUB_RUN_NUMBER': '101'}
             tags = []
+            stale = 'old-board-squashfs-sysupgrade.img.gz'
             for attempt in ('1', '2'):
                 (temp / 'calls').write_text('')
                 result = subprocess.run(['bash', str(ROOT / 'scripts/publish.sh')], env={**env, 'GITHUB_RUN_ATTEMPT': attempt}, capture_output=True, text=True)
@@ -198,6 +208,13 @@ if args[:2] == ['release', 'download']:
                 self.assertIn('--draft', create)
                 tags.append(create[2])
                 self.assertEqual(calls[-1][-1], 'ib-source-sha256.txt')
+                deleted = [call[3] for call in calls if call[:3] == ['release', 'delete-asset', 'firmware']]
+                if attempt == '1':
+                    self.assertEqual(deleted, [], 'a fresh release has nothing to clean')
+                    with (temp / 'firmware-assets').open('a') as stream: stream.write(stale + '\n')
+                else:
+                    self.assertEqual(deleted, [stale], 'only renamed assets are removed')
+                    self.assertNotIn(stale, (temp / 'firmware-assets').read_text())
             self.assertNotEqual(*tags)
             (temp / 'calls').write_text('')
             result = subprocess.run(['bash', str(ROOT / 'scripts/publish.sh')], env={**env, 'GITHUB_RUN_ATTEMPT': '3', 'FAIL_RELEASE_DOWNLOAD': '1'}, capture_output=True)

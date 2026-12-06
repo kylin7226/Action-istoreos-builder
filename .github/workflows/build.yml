@@ -53,7 +53,7 @@ jobs:
   test:
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - run: python3 -m unittest discover -s tests -v
@@ -91,7 +91,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Validate inputs and prepare package list and overlay
@@ -222,13 +222,13 @@ jobs:
             ls -la "$IB_DIR/build_dir" "$IB_DIR/bin/targets/rockchip/armv8" || true
             exit "$rc"
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: build-image-log
           path: build-logs/
           retention-days: 14
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: istoreos-${{ env.PROFILE }}-${{ github.run_number }}-${{ github.run_attempt }}
           path: out/

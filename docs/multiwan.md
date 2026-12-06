@@ -62,10 +62,14 @@ uci commit network
 ## 2. 防火墙：wan2 加入 wan zone
 
 ```sh
-# 先确认 @zone[1] 是 wan（输出应为 wan）
-uci get firewall.@zone[1].name
-uci add_list firewall.@zone[1].network='wan2'
+# 按名称找到 wan zone（不依赖 zone 的排列顺序），把 wan2 加进去
+for z in $(uci show firewall | sed -n "s/^firewall\.\([^.=]*\)\.name='wan'$/\1/p"); do
+  uci add_list "firewall.$z.network='wan2'"
+done
 uci commit firewall
+
+# 确认 wan2 已在 wan zone 的 network 列表中
+uci show firewall | grep "name='wan'"
 ```
 
 两个 WAN 共用 wan zone 的 masquerade 与 mtu_fix，LAN→任一 WAN 可转发。

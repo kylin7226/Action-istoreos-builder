@@ -18,6 +18,12 @@ if ! gh release view firmware -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
 	gh release create firmware -R "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" \
 		--title 'Cyber3588-AIB iStoreOS（最新）'
 fi
+# Assets renamed or dropped by a later build must not linger next to the current files.
+while read -r name; do
+	[ -n "$name" ] || continue
+	case " ${ASSETS[*]} " in *" $name "*) continue ;; esac
+	gh release delete-asset firmware "$name" -R "$GITHUB_REPOSITORY" --yes
+done < <(gh release view firmware -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' || true)
 # Publish the update marker only after the firmware and its checksums are verified remotely.
 UPLOAD=()
 for asset in "${ASSETS[@]}"; do
