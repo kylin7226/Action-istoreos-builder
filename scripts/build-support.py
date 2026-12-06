@@ -14,7 +14,7 @@ BASE = 'uhttpd uhttpd-mod-ubus rpcd-mod-luci luci luci-light luci-mod-admin-full
 GUI = 'istoreos-files luci-app-store luci-lib-taskd taskd luci-app-package-manager luci-i18n-package-manager-zh-cn luci-app-ttyd luci-i18n-ttyd-zh-cn luci-app-upnp luci-i18n-upnp-zh-cn luci-theme-argon luci-app-argon-config luci-i18n-argon-zh-cn luci-i18n-argon-config-zh-cn'.split()
 DOCKER = 'docker dockerd docker-compose luci-app-dockerman luci-i18n-dockerman-zh-cn'.split()
 SAMWAF = 'curl ca-bundle jshn jsonfilter'.split()
-DRIVERS = 'kmod-r8169 kmod-nvme kmod-rknpu kmod-hwmon-pwmfan kmod-thermal'.split()
+DRIVERS = 'kmod-igc kmod-r8169 kmod-nvme kmod-rknpu kmod-hwmon-pwmfan kmod-thermal'.split()
 
 
 def recipe(name):
@@ -130,6 +130,9 @@ def collect():
             link = os.readlink(path)
             path = root / link.lstrip('/') if link.startswith('/') else path.parent / link
         return path.is_file() and bool(path.stat().st_mode & 0o111)
+    for command in ('usr/libexec/fan-control', 'etc/init.d/fan-control', 'etc/uci-defaults/99-fan-control'):
+        if not executable(command):
+            raise ValueError(f'Missing runtime executable: {command}')
     if config['options']['INCLUDE_SAMWAF']:
         for command in ('usr/bin/samwaf', 'etc/init.d/samwaf', 'usr/libexec/samwafctl',
                         'usr/bin/flock', 'usr/bin/hexdump', 'usr/bin/jshn', 'usr/bin/jsonfilter',

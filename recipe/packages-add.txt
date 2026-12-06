@@ -23,6 +23,13 @@
 ddns-go
 luci-app-ddns-go
 
+# 有线网卡驱动（设备三个网口的网卡型号见 AGENTS.md）：
+#   kmod-igc   = Intel I226（eth0，接第一条 PPPoE）。官方 profile 默认包里没有它，
+#                不加的话全新刷写后 eth0 没有驱动，不能使用
+#   kmod-r8169 = RTL8125B（eth1、eth2），profile 默认包已含，无需在此列出
+#   两者和 kmod-ptp/kmod-pps 都不在 packages-remove.txt 中
+kmod-igc
+
 # RK3588 GPU 驱动（Mali-G610，Bifrost/CSF 架构）：
 #   kmod-rkgpu-bifrost-csf 会自动带上 mali-csf-firmwareg25p0-00eac0 固件、
 #   kmod-dma-buf、kmod-rockchip-system-monitor（后两者镜像里已有）
@@ -43,8 +50,9 @@ kmod-rk_vcodec
 kmod-rga3
 
 # 硬件传感器/风扇监控：设备带散热风扇，装 lm-sensors 提供 `sensors` 命令读取
-#   温度与风扇转速。风扇自动控温本身由内核 kmod-hwmon-pwmfan + kmod-thermal
-#   （profile 默认包，镜像已含）完成，无需用户态干预；lm-sensors 仅用于观测。
+#   温度与风扇转速。内核不会按温度自动调速（设备树没有把风扇接入温区），调速
+#   由固件内置的 fan-control 服务完成（files/usr/libexec/fan-control，依赖
+#   kmod-hwmon-pwmfan + kmod-thermal，profile 默认包，镜像已含）；lm-sensors 仅用于观测。
 #   注：IB 仓库只有 lm-sensors，没有 lm-sensors-detect，故不加后者。
 lm-sensors
 
