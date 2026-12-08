@@ -48,6 +48,12 @@ class BuildTests(unittest.TestCase):
                 self.assertIn(name, build.recipe('packages-add.txt'))
             matches = [h for f, h in pinned if f.startswith(name + '-')]
             self.assertEqual(len(matches), 1, f'{name} must have exactly one pinned apk')
+        self.assertEqual(dict(pinned), {
+            'mwan3-2.12.0-r3.apk': 'd10bd61ad77ba1bf00c34800a9836401b0013844b2fa64539fd814a3a2683403',
+            'luci-app-mwan3-26.339.72443~397a3fe.apk': '26d21427c3eb8e1308142135c59bd383a925a6e9242fa054237453a65554c173',
+            'luci-i18n-mwan3-zh-cn-26.339.72443~397a3fe.apk': '701cbdf5091f3d9f44340140c8d8e8931ed94673d0605fc226fcad5fc953870a',
+            'iptables-mod-ipopt-1.8.10-r3.apk': '7cb4db970178d07f017c8fcf71159f18d7c196080c2460d58f07ccaef5fe2362',
+        })
 
     def test_option_matrix(self):
         for gui in ('true', 'false'):
@@ -179,6 +185,64 @@ class BuildTests(unittest.TestCase):
                     self.assertIn(expected, annotations[0])
                     if name == 'head SIGPIPE': self.assertNotIn('fixture 40', annotations[0])
                     if name == 'large secondary': self.assertNotIn('fixture 19979', annotations[0])
+
+    def test_pinned_package_download_and_checksum_errors_are_annotated(self):
+        script = self.workflow_run_script('- name: Fetch pinned OpenWrt mwan3 packages')
+        payload = b'verified artifact'
+        digest = hashlib.sha256(payload).hexdigest()
+        script = re.sub(r'(?m)^(\S+\.apk) [0-9a-f]{64}$', lambda match: match[1] + ' ' + digest, script)
+        stub = '''#!/usr/bin/env python3
+import os, sys
+from pathlib import Path
+args = sys.argv[1:]
+root = Path(os.environ['RUNNER_TEMP'])
+url = args[-1]
+with (root / 'fetch-calls').open('a') as stream: stream.write(url + '\\n')
+primary = 'downloads.openwrt.org' in url
+mode = os.environ['FETCH_MODE']
+if mode == 'both-fail' or (primary and mode in ('mirror', 'bad-mirror')): sys.exit(22)
+bad = (primary and mode == 'bad-primary') or (not primary and mode == 'bad-mirror')
+Path(args[args.index('-o') + 1]).write_bytes(b'corrupt artifact' if bad else b'verified artifact')
+'''
+        for mode in ('official', 'mirror', 'bad-primary', 'bad-mirror', 'both-fail', 'skip'):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as td:
+                temp = Path(td)
+                (temp / 'packages').mkdir()
+                mocks = temp / 'mocks'; mocks.mkdir()
+                curl = mocks / 'curl'; curl.write_text(stub); curl.chmod(0o755)
+                (temp / 'build-config.json').write_text(json.dumps({'required': [] if mode == 'skip' else ['mwan3']}))
+                env = {**os.environ, 'RUNNER_TEMP': td, 'IB_DIR': td, 'OWRT_RELEASE': '25.12.6',
+                       'FETCH_MODE': mode, 'PATH': str(mocks) + ':' + os.environ['PATH']}
+                result = subprocess.run(['bash', '--noprofile', '--norc', '-e', '-o', 'pipefail', '-c', script],
+                                        env=env, cwd=ROOT, capture_output=True, text=True, timeout=10)
+                calls = (temp / 'fetch-calls').read_text().splitlines() if (temp / 'fetch-calls').exists() else []
+                assets = list((temp / 'packages').iterdir())
+                if mode in ('official', 'mirror'):
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(len(assets), 4)
+                    self.assertTrue(all(asset.read_bytes() == payload for asset in assets))
+                    checksums = (temp / 'source-checksums.txt').read_text().splitlines()
+                    self.assertEqual(len(checksums), 4)
+                    self.assertTrue(all(line.startswith(digest + '  ') for line in checksums))
+                    self.assertEqual(sum('mirrors.' in call for call in calls), 4 if mode == 'mirror' else 0)
+                elif mode == 'skip':
+                    self.assertEqual(result.returncode, 0)
+                    self.assertEqual(calls, [])
+                    self.assertEqual(assets, [])
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(assets, [])
+                    self.assertIn('::error::OpenWrt package', result.stdout)
+                    self.assertIn('mwan3-2.12.0-r3.apk', result.stdout)
+                    if mode == 'both-fail':
+                        self.assertIn('download failed from both sources', result.stdout)
+                        self.assertEqual(len(calls), 2)
+                    else:
+                        self.assertIn('SHA256 mismatch', result.stdout)
+                        self.assertIn('expected ' + digest, result.stdout)
+                        self.assertIn('actual ' + hashlib.sha256(b'corrupt artifact').hexdigest(), result.stdout)
+                    if mode == 'bad-primary':
+                        self.assertEqual(len(calls), 1, 'a checksum mismatch must not silently try a different copy')
 
     def test_upstream_marker_lookup_fails_closed(self):
         script = self.workflow_run_script('- id: check')
