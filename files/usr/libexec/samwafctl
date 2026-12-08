@@ -124,6 +124,19 @@ finish_upgrade() {
 	printf '%s\n' "$1" > "$UPDIR/result.new" && mv "$UPDIR/result.new" "$UPDIR/result"
 }
 
+# Do not follow links: tar would save the link, not the external data it points to.
+data_without_symlinks() {
+	local path
+	for path in "$@"; do
+		if [ -L "$path" ]; then
+			printf '升级拒绝：conf/data/ssl 中存在符号链接，无法安全备份：%s\n' "$path"
+			return 1
+		elif [ -d "$path" ]; then
+			data_without_symlinks "$path"/* "$path"/.[!.]* "$path"/..?* || return 1
+		fi
+	done
+}
+
 upgrade_worker() {
 	normalize_version "$1" || fail '版本号格式无效'
 	exec 9>"$LOCK" || exit 1
@@ -133,9 +146,10 @@ upgrade_worker() {
 	was_running=0; replaced=0; stopped=0; saved_data=0; saved_version=0; result=1
 	work=$(mktemp -d "$UPDIR/work.XXXXXX") || { finish_upgrade fail; return 1; }
 	# Keep both the executable and pre-migration data until the new process passes health checks.
-	trap 'upgrade_cleanup' EXIT
-	trap 'exit 1' HUP INT TERM
 	upgrade_cleanup() {
+		# Once recovery/finalization starts, signals must not interrupt it or re-enter cleanup.
+		trap '' HUP INT TERM
+		trap - EXIT
 		if [ "$result" -ne 0 ] && [ "$stopped" -eq 1 ]; then
 			if ! "$INIT" stop >/dev/null 2>&1 || running; then
 				printf '无法停止新进程，保留备份供手工恢复：%s\n' "$work"
@@ -146,10 +160,14 @@ upgrade_worker() {
 			if [ "$replaced" -eq 1 ]; then
 				cp "$work/samwaf.old" "$PROG.new" && chmod 755 "$PROG.new" && mv "$PROG.new" "$PROG" || restored=0
 				if [ "$saved_data" -eq 1 ]; then
-					rm -rf "$WORKDIR/conf" "$WORKDIR/data" "$WORKDIR/ssl"
-					tar -xzf "$work/data.tar.gz" -C "$WORKDIR" || restored=0
+					rm -rf "$WORKDIR/conf" "$WORKDIR/data" "$WORKDIR/ssl" &&
+						tar -xzf "$work/data.tar.gz" -C "$WORKDIR" || restored=0
 				fi
-				if [ "$saved_version" -eq 1 ]; then cp "$work/version" "$VERFILE" || restored=0; else rm -f "$VERFILE"; fi
+				if [ "$saved_version" -eq 1 ]; then
+					cp "$work/version" "$VERFILE" || restored=0
+				else
+					rm -f "$VERFILE" || restored=0
+				fi
 			fi
 			if [ "$was_running" -eq 1 ] && [ "$restored" -eq 1 ]; then
 				"$INIT" start >/dev/null 2>&1 && healthy 15 || restored=0
@@ -162,10 +180,19 @@ upgrade_worker() {
 				return
 			fi
 		fi
-		if [ "$result" -eq 0 ]; then finish_upgrade ok; else finish_upgrade fail; fi
+		local outcome=fail
+		[ "$result" -ne 0 ] || outcome=ok
+		finish_upgrade "$outcome" || {
+			printf '无法记录升级结果，保留备份供手工检查：%s\n' "$work"
+			exit 1
+		}
+		[ "$result" -ne 0 ] || printf '升级完成：%s\n' "$VERSION"
 		rm -f "$PROG.new"
 		rm -rf "$work"
 	}
+	trap 'upgrade_cleanup' EXIT
+	trap 'result=1; exit 1' HUP INT TERM
+	data_without_symlinks "$WORKDIR/conf" "$WORKDIR/data" "$WORKDIR/ssl" || return 1
 	local archive="$work/samwaf.tar.gz" num="${VERSION#v}" base="$REPO_BASE/$VERSION" want got member count
 	printf '下载 %s\n' "$VERSION"
 	curl -fL --retry 3 --connect-timeout 20 --max-time 600 --max-filesize 268435456 -o "$archive" "$base/SamWaf_Linux_arm64.${VERSION}.tar.gz" || return 1
@@ -187,6 +214,7 @@ upgrade_worker() {
 	stopped=1
 	"$INIT" stop || return 1
 	running && return 1
+	data_without_symlinks "$WORKDIR/conf" "$WORKDIR/data" "$WORKDIR/ssl" || return 1
 	local dirs=''
 	for member in conf data ssl; do
 		[ ! -e "$WORKDIR/$member" ] || dirs="$dirs $member"
@@ -198,14 +226,17 @@ upgrade_worker() {
 		tar -czf "$work/data.tar.gz" -C "$work/empty" . || return 1
 	fi
 	saved_data=1
-	mv "$PROG.new" "$PROG" || return 1
+	# Arm rollback with complete backups before mv: TERM can arrive just after it succeeds.
 	replaced=1
+	mv "$PROG.new" "$PROG" || return 1
 	"$INIT" start && healthy 15 || return 1
 	mkdir -p "${VERFILE%/*}" || return 1
 	printf '%s\n' "$VERSION" > "$VERFILE.new" && mv "$VERFILE.new" "$VERFILE" || return 1
-	if [ "$was_running" -eq 0 ]; then "$INIT" stop || return 1; fi
+	if [ "$was_running" -eq 0 ]; then
+		"$INIT" stop || return 1
+		running && return 1
+	fi
 	result=0
-	printf '升级完成：%s\n' "$VERSION"
 }
 
 cmd=${1:-help}

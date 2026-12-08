@@ -44,16 +44,12 @@ libdrm
 #   kmod-rk_vcodec = RKMPP 视频编解码内核驱动（VPU，生成 /dev/mpp_service）
 #   kmod-rga3      = RGA 2D 加速器内核驱动（生成 /dev/rga）
 #   只装内核驱动、不装用户态库：容器镜像自带 librockchip_mpp/librga，
-#   Docker 透传 /dev/mpp_service、/dev/rga 即可用满 VPU/RGA 硬件。
+#   设备透传和配套用户态库仍需在实际容器中验证，不能保证仅安装驱动即可硬件加速。
 #   宿主不跑原生 ffmpeg-mpp 转码，故无需 rkmpp/rkrga/ffmpeg-mpp 用户态 apk。
 kmod-rk_vcodec
 kmod-rga3
 
-# 硬件传感器/风扇监控：设备带散热风扇，装 lm-sensors 提供 `sensors` 命令读取
-#   温度与风扇转速。内核不会按温度自动调速（设备树没有把风扇接入温区），调速
-#   由固件内置的 fan-control 服务完成（files/usr/libexec/fan-control，依赖
-#   kmod-hwmon-pwmfan + kmod-thermal，profile 默认包，镜像已含）；lm-sensors 仅用于观测。
-#   注：IB 仓库只有 lm-sensors，没有 lm-sensors-detect，故不加后者。
+# fan-control 使用 pwmfan/thermal 驱动调速；lm-sensors 仅用于观测，不保证驱动提供 RPM。
 lm-sensors
 
 # NFS 服务器（内核态）：luci-app-nfs 提供 LuCI 界面，

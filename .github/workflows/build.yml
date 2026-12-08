@@ -74,8 +74,13 @@ jobs:
           UP=$(awk -v file="$IB_FILE" '$2 == file || $2 == "*" file { print $1 }' "$RUNNER_TEMP/sha256sums")
           [[ "$UP" =~ ^[0-9a-f]{64}$ ]]
           LAST=''
-          if gh release download firmware -R "$GITHUB_REPOSITORY" --pattern ib-source-sha256.txt --dir "$RUNNER_TEMP/last"; then
+          # Only a successful API lookup with no firmware release means a first build.
+          RELEASE=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.tag_name == "firmware") | .id')
+          if [ -n "$RELEASE" ]; then
+            gh release download firmware -R "$GITHUB_REPOSITORY" --pattern ib-source-sha256.txt --dir "$RUNNER_TEMP/last"
             LAST=$(tr -d '[:space:]' < "$RUNNER_TEMP/last/ib-source-sha256.txt")
+            [[ "$LAST" =~ ^[0-9a-fA-F]{64}$ ]]
+            LAST=${LAST,,}
           fi
           if [ "$UP" = "$LAST" ]; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
@@ -204,9 +209,10 @@ jobs:
           rc=${PIPESTATUS[0]}
           set -e
           if [ "$rc" -ne 0 ]; then
-            err=$(grep -aA 30 'unable to select packages' "$GITHUB_WORKSPACE/build-logs/build-image.log" | head -n 40)
-            [ -n "$err" ] || err=$(grep -aE 'ERROR|error:|unable to|conflict|no such package|Cannot' "$GITHUB_WORKSPACE/build-logs/build-image.log" | grep -av 'failed to read repositories' | tail -n 20)
-            [ -n "$err" ] || err=$(tail -n 30 "$GITHUB_WORKSPACE/build-logs/build-image.log")
+            # Diagnostics are best-effort: no matches or head's SIGPIPE must not hide make's status.
+            err=$(grep -aA 30 'unable to select packages' "$GITHUB_WORKSPACE/build-logs/build-image.log" | head -n 40 || true)
+            [ -n "$err" ] || err=$(grep -aE 'ERROR|error:|unable to|conflict|no such package|Cannot' "$GITHUB_WORKSPACE/build-logs/build-image.log" | grep -av 'failed to read repositories' | tail -n 20 || true)
+            [ -n "$err" ] || err=$(tail -n 30 "$GITHUB_WORKSPACE/build-logs/build-image.log" || true)
             echo "::error::make image failed (exit $rc): ${err//$'\n'/%0A}"
             exit "$rc"
           fi
