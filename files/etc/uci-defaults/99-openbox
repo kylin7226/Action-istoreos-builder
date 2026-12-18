@@ -1,0 +1,12 @@
+#!/bin/sh
+# The APK's post-install script is skipped in ImageBuilder (IPKG_INSTROOT),
+# so create the default panel port here, matching upstream's installer.
+[ -d /opt/open-box ] || exit 0
+mkdir -p /opt/open-box/data || exit 1
+if [ ! -s /opt/open-box/data/panel-port ]; then
+	if [ -f /opt/open-box/data/openbox.sqlite ]; then
+		printf '2026\n' > /opt/open-box/data/panel-port || exit 1
+	else
+		printf '3036\n' > /opt/open-box/data/panel-port || exit 1
+	fi
+fi

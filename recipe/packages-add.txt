@@ -72,6 +72,8 @@ frps
 # luci-app-frps
 
 # Open-Box 透明代理所需内核模块/工具（原生部署，安装脚本也会尝试补齐这些）：
+#   主程序 open-box APK 由 workflow 从 GitHub Release 下载并固定 SHA256 后注入，
+#   是否包含由构建参数 include_openbox 控制，因此不写在本文件中。
 #   kmod-tun        = /dev/net/tun，sing-box tun 入站必需
 #   kmod-nft-queue  = nft queue，安装脚本列明的依赖
 #   kmod-nft-tproxy = nftables tproxy，UDP 透明代理

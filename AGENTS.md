@@ -43,7 +43,7 @@
 | `scripts/build-support.py` | `configure` 校验参数和配方并生成包清单；`collect` 校验镜像和包清单并整理发布文件 |
 | `scripts/publish.sh` | 创建日期 Release，更新滚动 `firmware` Release |
 | `scripts/extract-samwaf.py` | 从官方压缩包中取出 SamWaf 主程序 |
-| `files/` | 构建时叠加进固件的文件：SamWaf 服务、控制脚本、LuCI 页面、访问控制，风扇温控服务，以及设备端的第三方软件源配置 |
+| `files/` | 构建时叠加进固件的文件：SamWaf 服务、控制脚本、LuCI 页面、访问控制，Open-Box 首启端口脚本，风扇温控服务，以及设备端的第三方软件源配置 |
 | `tests/test_project.py` | 配方、构建辅助脚本、发布脚本、`samwafctl` 和 `fan-control` 的测试 |
 | `tests/samwaf.test.js` | LuCI SamWaf 页面的回归测试 |
 | `tests/runtime_stub.py`、`tests/preview.py` | 测试用的模拟环境；`preview.py` 可在浏览器里预览 LuCI 页面 |
@@ -129,16 +129,18 @@
 3. **下载并校验 ImageBuilder**：下载官方 ImageBuilder 和它的校验清单，核对通过后解压，并记录实际的校验值。
 4. **检查设备型号并获取第三方包**：确认 ImageBuilder 支持本设备的型号，再按签名索引从 dllkids 源下载支持的包，放进 ImageBuilder 的包目录。
 5. **获取固定版本的 OpenWrt 包**：mwan3 相关的包按固定版本和哈希下载并校验。
-6. **安装 SamWaf**：下载固定版本，核对官方校验和，确认是静态的 ARM64 程序后放进叠加文件。构建参数关闭 SamWaf 时跳过这一步。
-7. **构建镜像**：执行 `make image`，完整日志保存到 `build-logs/`。失败时把日志里的错误摘录写成注解。
-8. **校验并整理发布文件**：运行 `build-support.py collect`，检查以下各项，任何一项不满足就失败，不会发布：
+6. **安装 Open-Box**：按固定版本与 SHA256 下载 Open-Box 官方 ARM64 APK，复制进 ImageBuilder 的 `packages/`。构建参数关闭 Open-Box 时跳过这一步。
+7. **安装 SamWaf**：下载固定版本，核对官方校验和，确认是静态的 ARM64 程序后放进叠加文件。构建参数关闭 SamWaf 时跳过这一步。
+8. **构建镜像**：执行 `make image`，完整日志保存到 `build-logs/`。失败时把日志里的错误摘录写成注解。
+9. **校验并整理发布文件**：运行 `build-support.py collect`，检查以下各项，任何一项不满足就失败，不会发布：
    - 镜像和包清单存在且不为空，镜像压缩包完整；
    - 包清单里包含全部要求安装的包，不包含任何要剔除的包；
    - 风扇控制脚本、init 服务和首启脚本都存在且可执行；
    - 开启 SamWaf 时，SamWaf 的程序、服务脚本、控制脚本和它依赖的命令都在镜像里；关闭时镜像里不能有 SamWaf；
+   - 开启 Open-Box 时，面板/内核程序和 LuCI 文件都在镜像里且面板服务已启用；关闭时镜像里不能有 Open-Box；
    - 检查通过后生成 `SHA256SUMS.txt`、`build-commit.txt` 等发布文件。
-9. **上传临时文件**：固件相关的文件保留 30 天；构建失败时另外保存构建日志，保留 14 天。
-10. **发布**：执行 `scripts/publish.sh`，顺序见上文“发布顺序”。
+10. **上传临时文件**：固件相关的文件保留 30 天；构建失败时另外保存构建日志，保留 14 天。
+11. **发布**：执行 `scripts/publish.sh`，顺序见上文“发布顺序”。
 
 ## 开发流程
 

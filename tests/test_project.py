@@ -49,28 +49,42 @@ class BuildTests(unittest.TestCase):
             matches = [h for f, h in pinned if f.startswith(name + '-')]
             self.assertEqual(len(matches), 1, f'{name} must have exactly one pinned apk')
         self.assertEqual(dict(pinned), {
-            'mwan3-2.12.0-r3.apk': 'd10bd61ad77ba1bf00c34800a9836401b0013844b2fa64539fd814a3a2683403',
-            'luci-app-mwan3-26.339.72443~397a3fe.apk': '26d21427c3eb8e1308142135c59bd383a925a6e9242fa054237453a65554c173',
-            'luci-i18n-mwan3-zh-cn-26.339.72443~397a3fe.apk': '701cbdf5091f3d9f44340140c8d8e8931ed94673d0605fc226fcad5fc953870a',
+            'mwan3-2.12.0-r3.apk': '6110474e434db3f3848c6529028fdc9462c9da5603bed2aacb9c06b2351a20d2',
+            'luci-app-mwan3-26.345.78775~a82301f.apk': '4d57fa01d2c3701817f7f74c13201152260b01487d041e48ff350d0aa5580180',
+            'luci-i18n-mwan3-zh-cn-26.345.78775~a82301f.apk': 'a8017afbe6d9b28e63fe80157460fbeaf5c9535a4bfd09091a534bf2df6c88f8',
             'iptables-mod-ipopt-1.8.10-r3.apk': '7cb4db970178d07f017c8fcf71159f18d7c196080c2460d58f07ccaef5fe2362',
         })
+
+    def test_openbox_recipe_is_pinned_and_injected(self):
+        workflow = (ROOT / '.github/workflows/build.yml').read_text()
+        self.assertIn('OPENBOX_VERSION: v0.1.519', workflow)
+        self.assertIn('d5efdb06cabcb6fad42f52727655b378033a094057b742d2decb36677689f0b3', workflow)
+        self.assertIn('INCLUDE_OPENBOX', workflow)
+        script = self.workflow_run_script('- name: Install verified Open-Box APK')
+        self.assertIn('open-box-${OPENBOX_VERSION}-openwrt-arm64.apk', script)
+        self.assertIn('sha256sum -c -', script)
+        self.assertIn('cp "$APK" "$IB_DIR/packages/"', script)
 
     def test_option_matrix(self):
         for gui in ('true', 'false'):
             for docker in ('true', 'false'):
                 for samwaf in ('true', 'false'):
-                    with self.subTest(gui=gui, docker=docker, samwaf=samwaf), tempfile.TemporaryDirectory() as td:
-                        env = {'RUNNER_TEMP': td, 'GITHUB_ENV': td + '/env', 'WITH_GUI_EXTRAS': gui,
-                               'INCLUDE_DOCKER': docker, 'INCLUDE_SAMWAF': samwaf}
-                        with patch.dict(os.environ, env): build.configure()
-                        config = json.loads((Path(td) / 'build-config.json').read_text())
-                        self.assertEqual('docker' in config['required'], docker == 'true')
-                        self.assertEqual('docker' in config['removed'], docker == 'false')
-                        self.assertEqual('luci-app-store' in config['required'], gui == 'true')
-                        self.assertEqual((Path(td) / 'files-overlay/etc/init.d/samwaf').exists(), samwaf == 'true')
-                        script = (Path(td) / 'files-overlay/etc/uci-defaults/99-lan-ip').read_text()
-                        self.assertIn('/etc/uci-defaults/.upgrading', script)
-                        self.assertNotIn('/upper/etc/config/network', script)
+                    for openbox in ('true', 'false'):
+                        with self.subTest(gui=gui, docker=docker, samwaf=samwaf, openbox=openbox), tempfile.TemporaryDirectory() as td:
+                            env = {'RUNNER_TEMP': td, 'GITHUB_ENV': td + '/env', 'WITH_GUI_EXTRAS': gui,
+                                   'INCLUDE_DOCKER': docker, 'INCLUDE_SAMWAF': samwaf, 'INCLUDE_OPENBOX': openbox}
+                            with patch.dict(os.environ, env): build.configure()
+                            config = json.loads((Path(td) / 'build-config.json').read_text())
+                            self.assertEqual('docker' in config['required'], docker == 'true')
+                            self.assertEqual('docker' in config['removed'], docker == 'false')
+                            self.assertEqual('luci-app-store' in config['required'], gui == 'true')
+                            self.assertEqual((Path(td) / 'files-overlay/etc/init.d/samwaf').exists(), samwaf == 'true')
+                            self.assertEqual('open-box' in config['required'], openbox == 'true')
+                            self.assertEqual('open-box' in config['removed'], openbox == 'false')
+                            self.assertEqual((Path(td) / 'files-overlay/etc/uci-defaults/99-openbox').exists(), openbox == 'true')
+                            script = (Path(td) / 'files-overlay/etc/uci-defaults/99-lan-ip').read_text()
+                            self.assertIn('/etc/uci-defaults/.upgrading', script)
+                            self.assertNotIn('/upper/etc/config/network', script)
 
     def test_lan_defaults_only_apply_on_clean_boot(self):
         with tempfile.TemporaryDirectory() as td:
@@ -85,6 +99,22 @@ class BuildTests(unittest.TestCase):
             result = subprocess.run(['sh', '-s'], input=stub + script, text=True, capture_output=True)
             self.assertEqual(result.returncode, 0)
             self.assertEqual(result.stdout, '')
+
+    def test_openbox_default_panel_port_is_created_only_when_missing(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / 'opt/open-box'
+            data = root / 'data'
+            data.mkdir(parents=True)
+            script = (ROOT / 'files/etc/uci-defaults/99-openbox').read_text().replace('/opt/open-box', str(root))
+            subprocess.run(['sh', '-s'], input=script, text=True, check=True)
+            self.assertEqual((data / 'panel-port').read_text(), '3036\n')
+            (data / 'panel-port').write_text('4567\n')
+            subprocess.run(['sh', '-s'], input=script, text=True, check=True)
+            self.assertEqual((data / 'panel-port').read_text(), '4567\n')
+            (data / 'panel-port').unlink()
+            (data / 'openbox.sqlite').write_text('existing')
+            subprocess.run(['sh', '-s'], input=script, text=True, check=True)
+            self.assertEqual((data / 'panel-port').read_text(), '2026\n')
 
     def test_missing_image_fails(self):
         with tempfile.TemporaryDirectory() as td:
@@ -124,6 +154,43 @@ class BuildTests(unittest.TestCase):
             listed = {line.split('  ')[1] for line in (temp / 'out/SHA256SUMS.txt').read_text().splitlines()}
             self.assertEqual(files - {'SHA256SUMS.txt'}, listed)
             subprocess.run(['sha256sum', '-c', 'SHA256SUMS.txt'], cwd=temp / 'out', check=True, capture_output=True)
+
+    def test_collect_requires_openbox_runtime_when_enabled(self):
+        with tempfile.TemporaryDirectory() as td:
+            temp = Path(td)
+            target = temp / 'bin/targets/rockchip/armv8'; target.mkdir(parents=True)
+            root = temp / 'build_dir/target-test/root-rockchip'
+            root.mkdir(parents=True)
+            for name in ('usr/libexec/fan-control', 'etc/init.d/fan-control', 'etc/uci-defaults/99-fan-control'):
+                script = root / name
+                script.parent.mkdir(parents=True, exist_ok=True)
+                script.write_text('#!/bin/sh\n')
+                script.chmod(0o755)
+            stem = 'istoreos-rockchip-armv8-test'
+            with gzip.open(target / (stem + '-squashfs-sysupgrade.img.gz'), 'wb') as stream: stream.write(b'firmware')
+            (target / (stem + '.manifest')).write_text('base - 1\nopen-box - 0.1.519-r0\n')
+            (temp / 'build-config.json').write_text(json.dumps({
+                'required': ['base', 'open-box'], 'removed': [],
+                'options': {'INCLUDE_SAMWAF': False, 'INCLUDE_OPENBOX': True}}))
+            (temp / 'source-checksums.txt').write_text('source fixture\n')
+            env = {'RUNNER_TEMP': td, 'IB_DIR': td, 'PROFILE': 'test', 'IB_SHA': 'a' * 64, 'GITHUB_SHA': 'b' * 40}
+            with patch.object(build, 'ROOT', temp), patch.dict(os.environ, env):
+                with self.assertRaisesRegex(ValueError, 'opt/open-box/bin/openbox-panel'): build.collect()
+                for name in ('opt/open-box/bin/openbox-panel', 'opt/open-box/bin/sing-box', 'opt/open-box/bin/mihomo',
+                             'etc/init.d/openbox', 'etc/init.d/openbox-panel', 'etc/uci-defaults/99-openbox'):
+                    path = root / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text('#!/bin/sh\n')
+                    path.chmod(0o755)
+                for name in ('usr/share/luci/menu.d/luci-app-openbox.json', 'usr/share/rpcd/acl.d/luci-app-openbox.json',
+                             'www/luci-static/resources/view/openbox/main.js'):
+                    path = root / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text('{}\n')
+                (root / 'etc/rc.d').mkdir(parents=True, exist_ok=True)
+                (root / 'etc/rc.d/S98openbox-panel').write_text('#!/bin/sh\n')
+                build.collect()
+            self.assertIn('open-box - 0.1.519-r0', (temp / 'out' / (stem + '.manifest')).read_text())
 
     def test_archive_extraction_does_not_traverse(self):
         with tempfile.TemporaryDirectory() as td:
@@ -295,11 +362,12 @@ gh() {
 
     def test_syntax(self):
         for path in [ROOT / 'files/etc/init.d/samwaf', ROOT / 'files/etc/uci-defaults/99-samwaf', ROOT / 'files/usr/libexec/samwafctl',
+                     ROOT / 'files/etc/uci-defaults/99-openbox',
                      ROOT / 'files/etc/init.d/fan-control', ROOT / 'files/etc/uci-defaults/99-fan-control',
                      ROOT / 'files/usr/libexec/fan-control', ROOT / 'scripts/publish.sh']:
             subprocess.run(['bash' if path.name == 'publish.sh' else 'sh', '-n', str(path)], check=True)
         for path in (ROOT / 'files/etc/init.d/fan-control', ROOT / 'files/etc/uci-defaults/99-fan-control',
-                     ROOT / 'files/usr/libexec/fan-control'):
+                     ROOT / 'files/usr/libexec/fan-control', ROOT / 'files/etc/uci-defaults/99-openbox'):
             self.assertTrue(path.stat().st_mode & 0o111, path)
 
 

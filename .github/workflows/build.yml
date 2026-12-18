@@ -23,6 +23,10 @@ on:
         description: 'SamWaf + LuCI 管理页'
         type: boolean
         default: true
+      include_openbox:
+        description: 'Open-Box 透明代理 APK'
+        type: boolean
+        default: true
   push:
     branches: [main, master]
     paths: ['recipe/**', 'files/**', 'scripts/**', 'tests/**', '.github/workflows/build.yml']
@@ -47,6 +51,7 @@ env:
   IB_FILE: istoreos-imagebuilder-rockchip-armv8.Linux-x86_64.tar.zst
   PROFILE: cyber_cyber3588-aib
   SAMWAF_VERSION: v1.3.24
+  OPENBOX_VERSION: v0.1.519
   OWRT_RELEASE: 25.12.6
 
 jobs:
@@ -106,6 +111,7 @@ jobs:
           WITH_GUI_EXTRAS: ${{ inputs.with_gui_extras }}
           INCLUDE_DOCKER: ${{ inputs.include_docker }}
           INCLUDE_SAMWAF: ${{ inputs.include_samwaf }}
+          INCLUDE_OPENBOX: ${{ inputs.include_openbox }}
         run: python3 scripts/build-support.py configure
       - name: Install host dependencies
         run: |
@@ -175,11 +181,22 @@ jobs:
             printf '%s  %s\n' "$want" "$(basename "$rel")" >> "$RUNNER_TEMP/source-checksums.txt"
             cp "$out" packages/
           done <<'EOF'
-          packages/aarch64_generic/packages/mwan3-2.12.0-r3.apk d10bd61ad77ba1bf00c34800a9836401b0013844b2fa64539fd814a3a2683403
-          packages/aarch64_generic/luci/luci-app-mwan3-26.339.72443~397a3fe.apk 26d21427c3eb8e1308142135c59bd383a925a6e9242fa054237453a65554c173
-          packages/aarch64_generic/luci/luci-i18n-mwan3-zh-cn-26.339.72443~397a3fe.apk 701cbdf5091f3d9f44340140c8d8e8931ed94673d0605fc226fcad5fc953870a
+          packages/aarch64_generic/packages/mwan3-2.12.0-r3.apk 6110474e434db3f3848c6529028fdc9462c9da5603bed2aacb9c06b2351a20d2
+          packages/aarch64_generic/luci/luci-app-mwan3-26.345.78775~a82301f.apk 4d57fa01d2c3701817f7f74c13201152260b01487d041e48ff350d0aa5580180
+          packages/aarch64_generic/luci/luci-i18n-mwan3-zh-cn-26.345.78775~a82301f.apk a8017afbe6d9b28e63fe80157460fbeaf5c9535a4bfd09091a534bf2df6c88f8
           targets/rockchip/armv8/packages/iptables-mod-ipopt-1.8.10-r3.apk 7cb4db970178d07f017c8fcf71159f18d7c196080c2460d58f07ccaef5fe2362
           EOF
+      - name: Install verified Open-Box APK
+        run: |
+          if [ "$INCLUDE_OPENBOX" = false ]; then exit 0; fi
+          cd "$RUNNER_TEMP"
+          APK="open-box-${OPENBOX_VERSION}-openwrt-arm64.apk"
+          BASE="https://github.com/liandu2024/Open-Box/releases/download/$OPENBOX_VERSION"
+          curl -fL --retry 5 --max-time 900 -o "$APK" "$BASE/$APK"
+          WANT='d5efdb06cabcb6fad42f52727655b378033a094057b742d2decb36677689f0b3'
+          printf '%s  %s\n' "$WANT" "$APK" | sha256sum -c -
+          printf '%s  %s\n' "$WANT" "$APK" >> "$RUNNER_TEMP/source-checksums.txt"
+          cp "$APK" "$IB_DIR/packages/"
       - name: Install verified SamWaf binary
         run: |
           if [ "$INCLUDE_SAMWAF" = false ]; then exit 0; fi
