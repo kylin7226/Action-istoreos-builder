@@ -14,7 +14,6 @@ BASE = 'uhttpd uhttpd-mod-ubus rpcd-mod-luci luci luci-light luci-mod-admin-full
 GUI = 'istoreos-files luci-app-store luci-lib-taskd taskd luci-app-package-manager luci-i18n-package-manager-zh-cn luci-app-ttyd luci-i18n-ttyd-zh-cn luci-app-upnp luci-i18n-upnp-zh-cn luci-theme-argon luci-app-argon-config luci-i18n-argon-zh-cn luci-i18n-argon-config-zh-cn'.split()
 DOCKER = 'docker dockerd docker-compose luci-app-dockerman luci-i18n-dockerman-zh-cn'.split()
 SAMWAF = 'curl ca-bundle jshn jsonfilter'.split()
-OPENBOX = 'open-box'.split()
 DRIVERS = 'kmod-igc kmod-r8169 kmod-nvme kmod-rknpu kmod-hwmon-pwmfan kmod-thermal'.split()
 
 
@@ -61,10 +60,6 @@ def configure():
         removed += DOCKER
     if options['INCLUDE_SAMWAF']:
         wanted += SAMWAF
-    if options['INCLUDE_OPENBOX']:
-        wanted += OPENBOX
-    else:
-        removed += OPENBOX
     wanted += DRIVERS
     if set(wanted) & set(removed):
         raise ValueError('A required package is explicitly removed')

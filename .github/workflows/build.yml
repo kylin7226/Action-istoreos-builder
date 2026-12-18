@@ -186,7 +186,7 @@ jobs:
           packages/aarch64_generic/luci/luci-i18n-mwan3-zh-cn-26.345.78775~a82301f.apk f61ede9ff5b4b5f0006abbdea82709925070e13d9ddc0c547541da8d1fc9eb6a
           targets/rockchip/armv8/packages/iptables-mod-ipopt-1.8.10-r3.apk 7cb4db970178d07f017c8fcf71159f18d7c196080c2460d58f07ccaef5fe2362
           EOF
-      - name: Install verified Open-Box APK
+      - name: Install verified Open-Box package
         run: |
           if [ "$INCLUDE_OPENBOX" = false ]; then exit 0; fi
           cd "$RUNNER_TEMP"
@@ -196,7 +196,14 @@ jobs:
           WANT='d5efdb06cabcb6fad42f52727655b378033a094057b742d2decb36677689f0b3'
           printf '%s  %s\n' "$WANT" "$APK" | sha256sum -c -
           printf '%s  %s\n' "$WANT" "$APK" >> "$RUNNER_TEMP/source-checksums.txt"
-          cp "$APK" "$IB_DIR/packages/"
+          # Upstream's .apk is a gzip/tar payload (apk-tools v2 style), not the ADB
+          # format used by OpenWrt 25.12's apk-tools 3, so ImageBuilder cannot index
+          # it as a package. Extract its payload into the FILES overlay instead.
+          WORK="$RUNNER_TEMP/openbox-package"
+          rm -rf "$WORK"
+          mkdir -p "$WORK"
+          tar -xzf "$APK" -C "$WORK" --exclude='.PKGINFO' --exclude='.pre-*' --exclude='.post-*'
+          cp -a "$WORK/." "$RUNNER_TEMP/files-overlay/"
       - name: Install verified SamWaf binary
         run: |
           if [ "$INCLUDE_SAMWAF" = false ]; then exit 0; fi

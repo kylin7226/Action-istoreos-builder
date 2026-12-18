@@ -12,7 +12,7 @@
 - 可选 Docker、dockerd、Compose、dockerman。
 - ddns-go、frpc/frps、NFS 服务、GPU/VPU/RGA 内核驱动、传感器工具、风扇温控服务。
 - 可选 SamWaf `v1.3.24` 静态 ARM64 二进制及自有 LuCI 管理页。
-- Open-Box 透明代理 APK（v0.1.519，静态 ARM64，含 sing-box/mihomo 与面板），首启默认面板端口 3036；内核模块、ip-full、BBR（开机启用）等依赖随配方安装。
+- Open-Box 透明代理（v0.1.519，静态 ARM64，含 sing-box/mihomo 与面板），首启默认面板端口 3036；内核模块、ip-full、BBR（开机启用）等依赖随配方安装。
 - mwan3 + LuCI 负载均衡界面，支持双 PPPoE 多出口，配置见 [docs/multiwan.md](docs/multiwan.md)。
 
 容器硬件加速还需要容器内配套的用户态库和设备透传；安装内核驱动不等于已验证转码或 Redroid 能运行。
@@ -84,10 +84,10 @@ mount
 
 ## Open-Box
 
-`open-box` APK 取自官方 Open-Box Release，workflow 固定版本与整文件 SHA256 后注入 ImageBuilder 的 `packages/`；关闭 `include_openbox` 时不下载并从包清单中排除。
+`open-box` 包取自官方 Open-Box Release，workflow 固定版本与整文件 SHA256 后解包，将内容叠加进固件根文件系统；关闭 `include_openbox` 时不下载并移除首启脚本。官方 `openwrt-arm64.apk` 实际是 gzip/tar 封装（apk-tools v2 风格），不是 OpenWrt 25.12 的 apk-tools 3 使用的 ADB 格式，无法被 ImageBuilder 索引为 apk 包，因此不出现在 apk 包清单中，也不通过 `apk` 命令管理升级。
 
 - 包内 `.PKGINFO` 未声明依赖，所需 `kmod-tun`、`kmod-nft-queue`、`kmod-nft-tproxy`、`kmod-nft-socket`、`kmod-nft-nat`、`kmod-macvlan`、`kmod-ipvlan`、`kmod-veth`、`ip-full`、`ca-bundle` 由配方提供。
-- 该 APK 的 `.pre-install`/`.post-install` 在 ImageBuilder 中因 `IPKG_INSTROOT` 会被跳过；固件通过 `99-openbox` 补齐首启默认面板端口（全新安装 3036，已有 `openbox.sqlite` 的旧安装沿用 2026），面板服务由 OpenWrt rootfs 自动启用。
+- 该包自带的 `.pre-install`/`.post-install` 不随叠加执行；固件通过 `99-openbox` 补齐首启默认面板端口（全新安装 3036，已有 `openbox.sqlite` 的旧安装沿用 2026），面板服务由 OpenWrt rootfs 自动启用。
 - 面板入口：LuCI「服务 → Open-Box」，或 `http://设备地址:3036`（以 `/opt/open-box/data/panel-port` 为准）。首次打开需设置管理密码。
 - 与 mwan3 共存、DNS 接管、TUN 分流需真机验证；升级前建议备份 `/opt/open-box/data`。
 

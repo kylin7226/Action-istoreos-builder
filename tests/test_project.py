@@ -60,10 +60,12 @@ class BuildTests(unittest.TestCase):
         self.assertIn('OPENBOX_VERSION: v0.1.519', workflow)
         self.assertIn('d5efdb06cabcb6fad42f52727655b378033a094057b742d2decb36677689f0b3', workflow)
         self.assertIn('INCLUDE_OPENBOX', workflow)
-        script = self.workflow_run_script('- name: Install verified Open-Box APK')
+        script = self.workflow_run_script('- name: Install verified Open-Box package')
         self.assertIn('open-box-${OPENBOX_VERSION}-openwrt-arm64.apk', script)
         self.assertIn('sha256sum -c -', script)
-        self.assertIn('cp "$APK" "$IB_DIR/packages/"', script)
+        self.assertIn('tar -xzf "$APK"', script)
+        self.assertIn('cp -a "$WORK/." "$RUNNER_TEMP/files-overlay/"', script)
+        self.assertNotIn('$IB_DIR/packages/', script)
 
     def test_option_matrix(self):
         for gui in ('true', 'false'):
@@ -79,8 +81,8 @@ class BuildTests(unittest.TestCase):
                             self.assertEqual('docker' in config['removed'], docker == 'false')
                             self.assertEqual('luci-app-store' in config['required'], gui == 'true')
                             self.assertEqual((Path(td) / 'files-overlay/etc/init.d/samwaf').exists(), samwaf == 'true')
-                            self.assertEqual('open-box' in config['required'], openbox == 'true')
-                            self.assertEqual('open-box' in config['removed'], openbox == 'false')
+                            self.assertNotIn('open-box', config['required'])
+                            self.assertNotIn('open-box', config['removed'])
                             self.assertEqual((Path(td) / 'files-overlay/etc/uci-defaults/99-openbox').exists(), openbox == 'true')
                             script = (Path(td) / 'files-overlay/etc/uci-defaults/99-lan-ip').read_text()
                             self.assertIn('/etc/uci-defaults/.upgrading', script)
@@ -168,9 +170,9 @@ class BuildTests(unittest.TestCase):
                 script.chmod(0o755)
             stem = 'istoreos-rockchip-armv8-test'
             with gzip.open(target / (stem + '-squashfs-sysupgrade.img.gz'), 'wb') as stream: stream.write(b'firmware')
-            (target / (stem + '.manifest')).write_text('base - 1\nopen-box - 0.1.519-r0\n')
+            (target / (stem + '.manifest')).write_text('base - 1\n')
             (temp / 'build-config.json').write_text(json.dumps({
-                'required': ['base', 'open-box'], 'removed': [],
+                'required': ['base'], 'removed': [],
                 'options': {'INCLUDE_SAMWAF': False, 'INCLUDE_OPENBOX': True}}))
             (temp / 'source-checksums.txt').write_text('source fixture\n')
             env = {'RUNNER_TEMP': td, 'IB_DIR': td, 'PROFILE': 'test', 'IB_SHA': 'a' * 64, 'GITHUB_SHA': 'b' * 40}
@@ -190,7 +192,7 @@ class BuildTests(unittest.TestCase):
                 (root / 'etc/rc.d').mkdir(parents=True, exist_ok=True)
                 (root / 'etc/rc.d/S98openbox-panel').write_text('#!/bin/sh\n')
                 build.collect()
-            self.assertIn('open-box - 0.1.519-r0', (temp / 'out' / (stem + '.manifest')).read_text())
+            self.assertTrue((temp / 'out' / 'SHA256SUMS.txt').is_file())
 
     def test_archive_extraction_does_not_traverse(self):
         with tempfile.TemporaryDirectory() as td:

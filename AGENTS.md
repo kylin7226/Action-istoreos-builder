@@ -129,7 +129,7 @@
 3. **下载并校验 ImageBuilder**：下载官方 ImageBuilder 和它的校验清单，核对通过后解压，并记录实际的校验值。
 4. **检查设备型号并获取第三方包**：确认 ImageBuilder 支持本设备的型号，再按签名索引从 dllkids 源下载支持的包，放进 ImageBuilder 的包目录。
 5. **获取固定版本的 OpenWrt 包**：mwan3 相关的包按固定版本和哈希下载并校验。
-6. **安装 Open-Box**：按固定版本与 SHA256 下载 Open-Box 官方 ARM64 APK，复制进 ImageBuilder 的 `packages/`。构建参数关闭 Open-Box 时跳过这一步。
+6. **安装 Open-Box**：按固定版本与 SHA256 下载 Open-Box 官方 ARM64 包并校验，解包后叠加进 ImageBuilder 的 `FILES` 目录（其 `.apk` 为 gzip/tar 封装，不是 OpenWrt 25.12 的 ADB 格式，不能进入 apk 索引）。构建参数关闭 Open-Box 时跳过这一步并移除首启脚本。
 7. **安装 SamWaf**：下载固定版本，核对官方校验和，确认是静态的 ARM64 程序后放进叠加文件。构建参数关闭 SamWaf 时跳过这一步。
 8. **构建镜像**：执行 `make image`，完整日志保存到 `build-logs/`。失败时把日志里的错误摘录写成注解。
 9. **校验并整理发布文件**：运行 `build-support.py collect`，检查以下各项，任何一项不满足就失败，不会发布：
