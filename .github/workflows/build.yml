@@ -181,9 +181,9 @@ jobs:
             printf '%s  %s\n' "$want" "$(basename "$rel")" >> "$RUNNER_TEMP/source-checksums.txt"
             cp "$out" packages/
           done <<'EOF'
-          packages/aarch64_generic/packages/mwan3-2.12.0-r3.apk 6110474e434db3f3848c6529028fdc9462c9da5603bed2aacb9c06b2351a20d2
-          packages/aarch64_generic/luci/luci-app-mwan3-26.345.78775~a82301f.apk 4d57fa01d2c3701817f7f74c13201152260b01487d041e48ff350d0aa5580180
-          packages/aarch64_generic/luci/luci-i18n-mwan3-zh-cn-26.345.78775~a82301f.apk a8017afbe6d9b28e63fe80157460fbeaf5c9535a4bfd09091a534bf2df6c88f8
+          packages/aarch64_generic/packages/mwan3-2.12.0-r3.apk 053b489ffe34d16825780cb85f5cbd8106d90d7163f3ff6427972c476828156d
+          packages/aarch64_generic/luci/luci-app-mwan3-26.345.78775~a82301f.apk 5e56451a76fac25e40cdfa47d936f4cddbd9b32d66b6ca6a762cf8a301486560
+          packages/aarch64_generic/luci/luci-i18n-mwan3-zh-cn-26.345.78775~a82301f.apk f61ede9ff5b4b5f0006abbdea82709925070e13d9ddc0c547541da8d1fc9eb6a
           targets/rockchip/armv8/packages/iptables-mod-ipopt-1.8.10-r3.apk 7cb4db970178d07f017c8fcf71159f18d7c196080c2460d58f07ccaef5fe2362
           EOF
       - name: Install verified Open-Box APK
