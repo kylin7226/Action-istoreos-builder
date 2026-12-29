@@ -49,9 +49,9 @@ class BuildTests(unittest.TestCase):
             matches = [h for f, h in pinned if f.startswith(name + '-')]
             self.assertEqual(len(matches), 1, f'{name} must have exactly one pinned apk')
         self.assertEqual(dict(pinned), {
-            'mwan3-2.12.0-r3.apk': '053b489ffe34d16825780cb85f5cbd8106d90d7163f3ff6427972c476828156d',
-            'luci-app-mwan3-26.345.78775~a82301f.apk': '5e56451a76fac25e40cdfa47d936f4cddbd9b32d66b6ca6a762cf8a301486560',
-            'luci-i18n-mwan3-zh-cn-26.345.78775~a82301f.apk': 'f61ede9ff5b4b5f0006abbdea82709925070e13d9ddc0c547541da8d1fc9eb6a',
+            'mwan3-2.12.0-r3.apk': '9d6d8ffae792208263109a1ce74526b86c533312353b8834539ede2b29640fe9',
+            'luci-app-mwan3-26.362.59581~231d1eb.apk': 'd634ec22caa9f211a02155f0c44def85119f6d40e282629662d843112736e172',
+            'luci-i18n-mwan3-zh-cn-26.362.59581~231d1eb.apk': 'b03bc2ac5ae61409691eada8d93d9da78a62f3a2adad6a4420e73b305e327633',
             'iptables-mod-ipopt-1.8.10-r3.apk': '7cb4db970178d07f017c8fcf71159f18d7c196080c2460d58f07ccaef5fe2362',
         })
 
